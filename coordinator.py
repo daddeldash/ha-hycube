@@ -18,6 +18,7 @@ from homeassistant.const import UnitOfEnergy
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -95,10 +96,20 @@ BACKFILL_RETRIES = 3
 BACKFILL_MAX_DAYS = 7
 # The controller may need a moment before /data_row/ reflects a new mode.
 MODE_READBACK_GRACE = 120.0
+# Relative deviation of measured from configured capacity that raises a repair issue.
+CAPACITY_MISMATCH = 0.15
 # Normal-operation share in a /Bat/setCustomBat/ request.
 _SPLIT_ACTIVE = re.compile(r"setCustomBat/\S*[?&]x_active=(\d+)")
 
 type HyCubeConfigEntry = ConfigEntry[HyCubeCoordinator]
+
+
+def _auth_failed(err: Exception) -> ConfigEntryAuthFailed:
+    return ConfigEntryAuthFailed(
+        translation_domain=DOMAIN,
+        translation_key="invalid_auth",
+        translation_placeholders={"error": str(err)},
+    )
 
 
 @dataclass
@@ -138,6 +149,7 @@ class HyCubeCoordinator(DataUpdateCoordinator[HyCubeData]):
         self.target_soc: int = DEFAULT_TARGET_SOC
         self.last_backfill: dict[str, Any] = {}
         self.capacity = CapacityEstimator()
+        self._capacity_issue = False
         # Energy the battery takes per 100 % SoC; with `capacity` the efficiency.
         self.charge_capacity = CapacityEstimator(rising=True)
         # Round-trip efficiency from the counters, measured every night.
@@ -218,9 +230,13 @@ class HyCubeCoordinator(DataUpdateCoordinator[HyCubeData]):
         try:
             self.info = await self.api.get_info()
         except HyCubeAuthError as err:
-            raise ConfigEntryAuthFailed(str(err)) from err
+            raise _auth_failed(err) from err
         except HyCubeError as err:
-            raise UpdateFailed(f"HyCube not reachable: {err}") from err
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
     @callback
     def start_profile_schedule(self) -> None:
@@ -296,7 +312,7 @@ class HyCubeCoordinator(DataUpdateCoordinator[HyCubeData]):
                     [(now, live)], max_gap=GAP_MAX_INTERPOLATE.total_seconds()
                 )
         except HyCubeAuthError as err:
-            raise ConfigEntryAuthFailed(str(err)) from err
+            raise _auth_failed(err) from err
         except HyCubeError as err:
             return self._handle_failure(err)
 
@@ -305,7 +321,7 @@ class HyCubeCoordinator(DataUpdateCoordinator[HyCubeData]):
             try:
                 status = await self.api.get_data_row()
             except HyCubeAuthError as err:
-                raise ConfigEntryAuthFailed(str(err)) from err
+                raise _auth_failed(err) from err
             except HyCubeError as err:
                 # The values above are fresh; the flags are retried in 30 s.
                 _LOGGER.debug("HyCube status flags not read: %s", err)
@@ -330,6 +346,7 @@ class HyCubeCoordinator(DataUpdateCoordinator[HyCubeData]):
             charged = totals[ENERGY_BATTERY_CHARGE]
             self.capacity.update(soc, discharged, charged)
             self.charge_capacity.update(soc, charged, discharged)
+            self._check_capacity()
 
         if self._failures:
             _LOGGER.info("HyCube reachable again after %s failed polls", self._failures)
@@ -338,6 +355,41 @@ class HyCubeCoordinator(DataUpdateCoordinator[HyCubeData]):
         self.update_interval = self._base_interval
         self._schedule_save()
         return HyCubeData(values=values, status=status, sample_time=dt_util.utcnow())
+
+    @callback
+    def _check_capacity(self) -> None:
+        """Raise a repair issue while the configured capacity is clearly off.
+
+        The configured capacity feeds the stored-energy sensor and the
+        battery-empty forecast; the measured one is what the battery really
+        delivers.
+        """
+        measured = self.capacity.kwh
+        configured = self.configured_capacity()
+        off = bool(
+            measured
+            and self.capacity.samples >= EFFICIENCY_MIN_SAMPLES
+            and abs(measured / configured - 1) > CAPACITY_MISMATCH
+        )
+        if off == self._capacity_issue:
+            return
+        self._capacity_issue = off
+        issue_id = f"capacity_mismatch_{self.config_entry.entry_id}"
+        if not off:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="capacity_mismatch",
+            translation_placeholders={
+                "measured": f"{measured:.1f}",
+                "configured": f"{configured:.1f}",
+            },
+        )
 
     def _handle_failure(self, err: HyCubeError) -> HyCubeData:
         """Back off; keep showing the last values for short hiccups."""
@@ -358,7 +410,11 @@ class HyCubeCoordinator(DataUpdateCoordinator[HyCubeData]):
                 sample_time=self.data.sample_time,
                 stale=True,
             )
-        raise UpdateFailed(f"HyCube poll failed: {err}") from err
+        raise UpdateFailed(
+            translation_domain=DOMAIN,
+            translation_key="cannot_connect",
+            translation_placeholders={"error": str(err)},
+        ) from err
 
     async def _handle_gap(self, now: float, live: dict[str, float]) -> str:
         """Fill a hole in the sample series from the device's 5-minute statistics.
@@ -461,6 +517,10 @@ class HyCubeCoordinator(DataUpdateCoordinator[HyCubeData]):
         """kWh per 100 % SoC: measured once there are samples, else configured."""
         if self.capacity.kwh and self.capacity.samples >= EFFICIENCY_MIN_SAMPLES:
             return self.capacity.kwh
+        return self.configured_capacity()
+
+    def configured_capacity(self) -> float:
+        """Usable capacity from the options, kWh."""
         return float(
             self.config_entry.options.get(CONF_BATTERY_CAPACITY, DEFAULT_BATTERY_CAPACITY)
         )
@@ -546,7 +606,7 @@ class HyCubeCoordinator(DataUpdateCoordinator[HyCubeData]):
             return []
         soc = self._current_soc()
         if soc is None and ("{current_soc}" in template or "{hold_active}" in template):
-            raise HomeAssistantError("Current state of charge unknown, try again shortly.")
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="soc_unknown")
         values = {"{soc}": str(self.target_soc)}
         if soc is not None:
             values["{current_soc}"] = str(soc)
@@ -571,6 +631,15 @@ class HyCubeCoordinator(DataUpdateCoordinator[HyCubeData]):
                     "HyCube charges the battery with %.0f W without PV while in mode "
                     "'hold' - the controller seems to refill the reserve from the grid",
                     battery,
+                )
+                ir.async_create_issue(
+                    self.hass,
+                    DOMAIN,
+                    f"hold_grid_charge_{self.config_entry.entry_id}",
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING,
+                    translation_key="hold_grid_charge",
+                    translation_placeholders={"power": f"{battery:.0f}"},
                 )
                 self.planner.block_hold()
         else:
@@ -634,22 +703,30 @@ class HyCubeCoordinator(DataUpdateCoordinator[HyCubeData]):
     async def async_set_mode(self, mode: str) -> None:
         """Send the configured command for a battery mode."""
         if mode not in MODES:
-            raise HomeAssistantError(f"Unknown mode {mode}")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_mode",
+                translation_placeholders={"mode": mode},
+            )
         if not self.config_entry.options.get(CONF_CONTROL_ENABLED, True):
             raise HomeAssistantError(
-                "Battery control is disabled. Enable it in the HyCube integration options."
+                translation_domain=DOMAIN, translation_key="control_disabled"
             )
         commands = self.render_commands(mode)
         if not commands:
             raise HomeAssistantError(
-                f"No command configured for mode '{mode}' in the HyCube options."
+                translation_domain=DOMAIN,
+                translation_key="no_command",
+                translation_placeholders={"mode": mode},
             )
         for command in commands:
             try:
                 await self.api.send_command(command)
             except HyCubeError as err:
                 raise HomeAssistantError(
-                    f"HyCube command {command} failed: {err}"
+                    translation_domain=DOMAIN,
+                    translation_key="command_failed",
+                    translation_placeholders={"command": command, "error": str(err)},
                 ) from err
         if self.mode == MODE_HOLD and mode != MODE_HOLD:
             self._release_until = time.time() + HOLD_RELEASE_WATCH

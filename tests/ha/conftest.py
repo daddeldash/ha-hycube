@@ -1,6 +1,6 @@
 """Run the integration inside a real Home Assistant.
 
-Needs pytest-homeassistant-custom-component. Home Assistant looks for custom
+Needs pytest-homeassistant (same version as Home Assistant). Home Assistant looks for custom
 integrations in the package `custom_components`; the repository root is the
 integration itself, so it is linked into a temporary directory that is added
 to that package's search path.

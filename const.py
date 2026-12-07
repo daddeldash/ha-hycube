@@ -201,6 +201,19 @@ ENERGY_BATTERY_DISCHARGE: Final = "battery_discharge"
 ENERGY_SOLAR: Final = "solar"
 ENERGY_EXTERNAL: Final = "external_production"
 ENERGY_HOME: Final = "home"
+# Battery flows per direction (Energy dashboard 2026.12, "separately for
+# grid, solar and home"). Charge = from solar + from grid, discharge = to
+# home + to grid; the split is made per sample, see energy.battery_flows().
+ENERGY_BATTERY_CHARGE_SOLAR: Final = "battery_charge_solar"
+ENERGY_BATTERY_CHARGE_GRID: Final = "battery_charge_grid"
+ENERGY_BATTERY_DISCHARGE_HOME: Final = "battery_discharge_home"
+ENERGY_BATTERY_DISCHARGE_GRID: Final = "battery_discharge_grid"
+ENERGY_BATTERY_FLOWS: Final = [
+    ENERGY_BATTERY_CHARGE_GRID,
+    ENERGY_BATTERY_CHARGE_SOLAR,
+    ENERGY_BATTERY_DISCHARGE_HOME,
+    ENERGY_BATTERY_DISCHARGE_GRID,
+]
 ENERGY_KEYS: Final = [
     ENERGY_GRID_IMPORT,
     ENERGY_GRID_EXPORT,
@@ -209,4 +222,5 @@ ENERGY_KEYS: Final = [
     ENERGY_SOLAR,
     ENERGY_EXTERNAL,
     ENERGY_HOME,
+    *ENERGY_BATTERY_FLOWS,
 ]

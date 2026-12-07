@@ -8,6 +8,11 @@
           "host": "Host",
           "username": "Username",
           "password": "Password"
+        },
+        "data_description": {
+          "host": "IP address or hostname of the HyCube in the local network, without http://.",
+          "username": "User of the HyWeb interface.",
+          "password": "Password of the HyWeb interface."
         }
       },
       "reconfigure": {
@@ -15,6 +20,11 @@
           "host": "Host",
           "username": "Username",
           "password": "Password"
+        },
+        "data_description": {
+          "host": "IP address or hostname of the HyCube in the local network, without http://.",
+          "username": "User of the HyWeb interface.",
+          "password": "Password of the HyWeb interface."
         }
       },
       "reauth_confirm": {
@@ -22,6 +32,10 @@
         "data": {
           "username": "Username",
           "password": "Password"
+        },
+        "data_description": {
+          "username": "User of the HyWeb interface.",
+          "password": "Password of the HyWeb interface."
         }
       }
     },
@@ -113,6 +127,18 @@
       },
       "battery_discharge_power": {
         "name": "Battery discharge power"
+      },
+      "battery_charge_grid_power": {
+        "name": "Battery charge power from grid"
+      },
+      "battery_charge_solar_power": {
+        "name": "Battery charge power from solar"
+      },
+      "battery_discharge_home_power": {
+        "name": "Battery discharge power to home"
+      },
+      "battery_discharge_grid_power": {
+        "name": "Battery discharge power to grid"
       },
       "battery_voltage": {
         "name": "Battery voltage"
@@ -218,6 +244,21 @@
       },
       "energy_home": {
         "name": "Home consumption energy"
+      },
+      "energy_battery_charge_grid": {
+        "name": "Battery charged from grid energy"
+      },
+      "energy_battery_charge_solar": {
+        "name": "Battery charged from solar energy"
+      },
+      "energy_battery_discharge_home": {
+        "name": "Battery discharged to home energy"
+      },
+      "energy_battery_discharge_grid": {
+        "name": "Battery discharged to grid energy"
+      },
+      "battery_usable_capacity": {
+        "name": "Battery usable capacity"
       },
       "battery_stored_energy": {
         "name": "Battery stored energy"
@@ -328,6 +369,43 @@
       "plan_auto": {
         "name": "Follow schedule automatically"
       }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Cannot reach the HyCube: {error}"
+    },
+    "invalid_auth": {
+      "message": "The HyCube rejected the credentials: {error}"
+    },
+    "soc_unknown": {
+      "message": "The current state of charge is unknown, try again shortly."
+    },
+    "unknown_mode": {
+      "message": "Unknown battery mode {mode}."
+    },
+    "control_disabled": {
+      "message": "Battery control is disabled. Enable it in the HyCube integration options."
+    },
+    "no_command": {
+      "message": "No request is configured for mode {mode} in the HyCube options."
+    },
+    "command_failed": {
+      "message": "HyCube request {command} failed: {error}"
+    }
+  },
+  "issues": {
+    "hold_grid_charge": {
+      "title": "HyCube refills the battery from the grid while holding",
+      "description": "In mode \"Hold energy level\" the HyCube charged the battery with {power} W without PV. The firmware apparently refills the backup reserve from the grid. The schedule leaves out \"hold\" for a while. Switch off \"Plan holding\" in the schedule options or adjust the request for mode Hold, then restart Home Assistant to dismiss this message."
+    },
+    "capacity_mismatch": {
+      "title": "Configured HyCube battery capacity differs from the measurement",
+      "description": "The battery delivers {measured} kWh per 100 % state of charge, but {configured} kWh are configured. Enter the measured value as \"Usable battery capacity\" in the HyCube options so the stored energy and the battery-empty forecast are correct."
+    },
+    "tibber_home": {
+      "title": "Tibber home for the HyCube schedule is not chosen",
+      "description": "Tibber knows several homes ({homes}); the schedule currently uses the prices of {home}. Choose the right home under \"Tibber home\" in the schedule options of the HyCube integration."
     }
   }
 }

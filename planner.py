@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
@@ -227,13 +228,22 @@ class HyCubePlanner:
         if not homes:
             return None
         wanted = self._options.get(CONF_TIBBER_HOME)
-        if wanted in homes:
-            return wanted
-        if len(homes) == 1 and not wanted:
-            return next(iter(homes))
+        issue_id = f"tibber_home_{self.coordinator.config_entry.entry_id}"
+        if wanted in homes or (len(homes) == 1 and not wanted):
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return wanted if wanted in homes else next(iter(homes))
         name = await self._energy_dashboard_home()
         if name not in homes:
             name = sorted(homes)[0]
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="tibber_home",
+            translation_placeholders={"home": name, "homes": ", ".join(sorted(homes))},
+        )
         if not self._warned_home:
             self._warned_home = True
             _LOGGER.warning(

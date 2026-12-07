@@ -7,9 +7,10 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from common import CHARGE, DOMAIN, SERIAL, VALUES, setup, state
 
@@ -165,6 +166,9 @@ async def test_hold_is_dropped_when_the_device_recharges_from_the_grid(
     await hass.async_block_till_done(wait_background_tasks=True)
     assert planner.hold_blocked is True
     assert planner.battery_model().allow_hold is False
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"hold_grid_charge_{entry.entry_id}")
+    assert issue is not None
+    assert issue.translation_placeholders == {"power": "400"}
     assert state(hass, "sensor", "plan_source").attributes["hold_blocked"] is True
 
     # Leaving "hold": the plan expects the battery to stay idle for 1.5 h.

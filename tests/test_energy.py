@@ -67,5 +67,79 @@ class EfficiencyTest(unittest.TestCase):
         self.assertEqual(energy.round_trip_efficiency(out, into, 3), 1.0)
 
 
+class BatteryFlowTest(unittest.TestCase):
+    """Battery charge and discharge split by origin and destination."""
+
+    def split(self, **values):
+        flows = energy.powers_from_values({k: str(v) for k, v in values.items()})
+        return {k: round(v, 3) for k, v in flows.items() if k.startswith("battery_")}
+
+    def test_pv_surplus_charges_the_battery(self):
+        flows = self.split(Battery_P=1500, Grid_P=-500, solar_total_P=2500, Home_P=500)
+        self.assertEqual(flows["battery_charge_solar"], 1500)
+        self.assertEqual(flows["battery_charge_grid"], 0)
+
+    def test_grid_tops_up_what_the_pv_lacks(self):
+        flows = self.split(Battery_P=2500, Grid_P=2300, solar_total_P=400, Home_P=200)
+        self.assertEqual(flows["battery_charge_solar"], 400)
+        self.assertEqual(flows["battery_charge_grid"], 2100)
+
+    def test_external_producer_counts_as_solar(self):
+        flows = self.split(Battery_P=1000, Grid_P=0, solar_total_P=300, Meter2_P=900)
+        self.assertEqual(flows["battery_charge_solar"], 1000)
+        self.assertEqual(flows["battery_charge_grid"], 0)
+
+    def test_discharge_goes_to_the_home(self):
+        flows = self.split(Battery_P=-800, Grid_P=50, Home_P=850)
+        self.assertEqual(flows["battery_discharge_home"], 800)
+        self.assertEqual(flows["battery_discharge_grid"], 0)
+        self.assertEqual(flows["battery_charge_solar"], 0)
+
+    def test_discharge_into_the_grid(self):
+        flows = self.split(Battery_P=-3000, Grid_P=-2000, Home_P=1000)
+        self.assertEqual(flows["battery_discharge_grid"], 2000)
+        self.assertEqual(flows["battery_discharge_home"], 1000)
+
+    def test_parts_add_up_over_a_series(self):
+        acc = energy.EnergyAccumulator()
+        samples = [
+            (0, {"Battery_P": 2000, "Grid_P": 1500, "solar_total_P": 600}),
+            (60, {"Battery_P": 1000, "Grid_P": -300, "solar_total_P": 1400}),
+            (120, {"Battery_P": -1500, "Grid_P": -500, "Home_P": 1000}),
+        ]
+        acc.add_series(
+            [(t, energy.powers_from_values({k: str(v) for k, v in vals.items()}))
+             for t, vals in samples]
+        )
+        t = acc.totals
+        self.assertAlmostEqual(
+            t["battery_charge_solar"] + t["battery_charge_grid"], t["battery_charge"]
+        )
+        self.assertAlmostEqual(
+            t["battery_discharge_home"] + t["battery_discharge_grid"],
+            t["battery_discharge"],
+        )
+        self.assertGreater(t["battery_charge_grid"], 0)
+        self.assertGreater(t["battery_discharge_grid"], 0)
+
+    def test_backfill_buckets_are_split_too(self):
+        from datetime import date, timezone
+
+        stats = {
+            "Zeitstempel": ["00:05:00"],
+            "Batterieaufladung": [1200],
+            "Netzbezug": [-1000],
+            "solar1": [200],
+        }
+        _, _, powers = energy.buckets_from_day_stats(stats, date(2026, 12, 1), timezone.utc)[0]
+        self.assertEqual(powers["battery_charge_solar"], 200)
+        self.assertEqual(powers["battery_charge_grid"], 1000)
+
+    def test_stored_totals_of_older_versions_get_the_new_counters(self):
+        acc = energy.EnergyAccumulator({"battery_charge": 5000.0})
+        self.assertEqual(acc.totals["battery_charge"], 5000.0)
+        self.assertEqual(acc.totals["battery_charge_grid"], 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

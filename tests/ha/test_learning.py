@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from common import DOMAIN, day_stats, setup, state
 
@@ -316,7 +316,7 @@ async def test_temperatures_come_from_long_term_statistics(
     """The real recorder path: hourly means of the sensor become local daily means."""
     from homeassistant.components.recorder.models import StatisticMeanType
     from homeassistant.components.recorder.statistics import async_import_statistics
-    from pytest_homeassistant_custom_component.components.recorder.common import (
+    from pytest_homeassistant.components.recorder.common import (
         async_wait_recording_done,
     )
 
@@ -352,3 +352,44 @@ async def test_temperatures_come_from_long_term_statistics(
     )
     assert len(hourly) == 24
     assert hourly[0] == (midnight - timedelta(days=1), pytest.approx(3.0))
+
+
+async def test_learning_failures_keep_the_integration_running(
+    hass: HomeAssistant, api, tibber, caplog: pytest.LogCaptureFixture
+) -> None:
+    entry = await setup(hass)
+    forecaster = entry.runtime_data.forecaster
+    with patch(
+        "custom_components.hycube.forecaster.days_from_rows", side_effect=RuntimeError("x")
+    ):
+        await forecaster.async_rebuild([])
+    assert "could not be rebuilt" in caplog.text
+    with patch("custom_components.hycube.forecaster._predict", side_effect=RuntimeError("y")):
+        await forecaster._scheduled_refresh(None)
+    assert "could not be refreshed" in caplog.text
+
+
+async def test_temperature_offset_needs_both_readings(hass: HomeAssistant, api, tibber) -> None:
+    entry = await setup(hass)
+    forecaster = entry.runtime_data.forecaster
+    offset = forecaster.offset
+    forecaster._update_offset("sensor.missing", "weather.missing")
+    hass.states.async_set("sensor.outside", "unknown")
+    hass.states.async_set("weather.home", "sunny", {"temperature": 4})
+    forecaster._update_offset("sensor.outside", "weather.home")
+    assert forecaster.offset == offset
+
+
+def test_forecast_falls_back_to_the_classic_profile() -> None:
+    from custom_components.hycube.forecaster import _predict
+    from custom_components.hycube.model import Day
+
+    today = date(2026, 12, 7)
+    days = [Day(today - timedelta(days=i), [0.5] * 24) for i in range(1, 15)]
+    assert _predict([], "recent", None, today, {}) == {}
+    seasonal = _predict(days, "seasonal", None, today, {})
+    assert seasonal
+    # Temperature model without a fit: the classic profile.
+    assert _predict(days, "temperature", None, today, {}) == _predict(
+        days, "recent", None, today, {}
+    )

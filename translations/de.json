@@ -8,6 +8,11 @@
           "host": "Host",
           "username": "Benutzername",
           "password": "Passwort"
+        },
+        "data_description": {
+          "host": "IP-Adresse oder Hostname der HyCube im lokalen Netz, ohne http://.",
+          "username": "Benutzer der HyWeb-Oberfläche.",
+          "password": "Passwort der HyWeb-Oberfläche."
         }
       },
       "reconfigure": {
@@ -15,6 +20,11 @@
           "host": "Host",
           "username": "Benutzername",
           "password": "Passwort"
+        },
+        "data_description": {
+          "host": "IP-Adresse oder Hostname der HyCube im lokalen Netz, ohne http://.",
+          "username": "Benutzer der HyWeb-Oberfläche.",
+          "password": "Passwort der HyWeb-Oberfläche."
         }
       },
       "reauth_confirm": {
@@ -22,6 +32,10 @@
         "data": {
           "username": "Benutzername",
           "password": "Passwort"
+        },
+        "data_description": {
+          "username": "Benutzer der HyWeb-Oberfläche.",
+          "password": "Passwort der HyWeb-Oberfläche."
         }
       }
     },
@@ -113,6 +127,18 @@
       },
       "battery_discharge_power": {
         "name": "Batterie Entladeleistung"
+      },
+      "battery_charge_grid_power": {
+        "name": "Batterie Ladeleistung aus dem Netz"
+      },
+      "battery_charge_solar_power": {
+        "name": "Batterie Ladeleistung aus PV"
+      },
+      "battery_discharge_home_power": {
+        "name": "Batterie Entladeleistung ins Haus"
+      },
+      "battery_discharge_grid_power": {
+        "name": "Batterie Entladeleistung ins Netz"
       },
       "battery_voltage": {
         "name": "Batterie Spannung"
@@ -218,6 +244,21 @@
       },
       "energy_home": {
         "name": "Hausverbrauch Energie"
+      },
+      "energy_battery_charge_grid": {
+        "name": "Batterie aus dem Netz geladen Energie"
+      },
+      "energy_battery_charge_solar": {
+        "name": "Batterie aus PV geladen Energie"
+      },
+      "energy_battery_discharge_home": {
+        "name": "Batterie ins Haus entladen Energie"
+      },
+      "energy_battery_discharge_grid": {
+        "name": "Batterie ins Netz entladen Energie"
+      },
+      "battery_usable_capacity": {
+        "name": "Batterie nutzbare Kapazität"
       },
       "battery_stored_energy": {
         "name": "Batterie gespeicherte Energie"
@@ -328,6 +369,43 @@
       "plan_auto": {
         "name": "Fahrplan automatisch ausführen"
       }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "HyCube nicht erreichbar: {error}"
+    },
+    "invalid_auth": {
+      "message": "Die HyCube hat die Zugangsdaten abgelehnt: {error}"
+    },
+    "soc_unknown": {
+      "message": "Der aktuelle Ladezustand ist unbekannt, bitte gleich noch einmal versuchen."
+    },
+    "unknown_mode": {
+      "message": "Unbekannter Batteriemodus {mode}."
+    },
+    "control_disabled": {
+      "message": "Die Batteriesteuerung ist ausgeschaltet. Aktiviere sie in den Optionen der HyCube-Integration."
+    },
+    "no_command": {
+      "message": "Für den Modus {mode} ist in den HyCube-Optionen kein Request eingetragen."
+    },
+    "command_failed": {
+      "message": "HyCube-Request {command} fehlgeschlagen: {error}"
+    }
+  },
+  "issues": {
+    "hold_grid_charge": {
+      "title": "HyCube lädt den Akku beim Halten aus dem Netz",
+      "description": "Im Modus „Energielevel halten“ hat die HyCube den Akku ohne PV mit {power} W geladen. Die Firmware füllt offenbar die Notstrom-Reserve aus dem Netz auf. Der Fahrplan lässt „Halten“ vorerst weg. Schalte „Halten einplanen“ in den Fahrplan-Optionen aus oder passe den Request für den Modus Halten an; nach einem Neustart von Home Assistant verschwindet dieser Hinweis."
+    },
+    "capacity_mismatch": {
+      "title": "Eingestellte HyCube-Batteriekapazität weicht von der Messung ab",
+      "description": "Der Akku liefert {measured} kWh je 100 % Ladezustand, eingestellt sind {configured} kWh. Trage den gemessenen Wert als „Nutzbare Batteriekapazität“ in den HyCube-Optionen ein, damit gespeicherte Energie und die Prognose „Batterie leer“ stimmen."
+    },
+    "tibber_home": {
+      "title": "Tibber-Zuhause für den HyCube-Fahrplan nicht gewählt",
+      "description": "Tibber kennt mehrere Zuhause ({homes}); der Fahrplan nutzt gerade die Preise von {home}. Wähle das richtige Zuhause unter „Tibber-Zuhause“ in den Fahrplan-Optionen der HyCube-Integration."
     }
   }
 }

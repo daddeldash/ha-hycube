@@ -31,8 +31,10 @@ from .const import (
     CONF_EFFICIENCY,
     CONF_BATTERY_CAPACITY,
     DEFAULT_BATTERY_CAPACITY,
+    EFFICIENCY_MIN_SAMPLES,
     ENERGY_BATTERY_CHARGE,
     ENERGY_BATTERY_DISCHARGE,
+    ENERGY_BATTERY_FLOWS,
     ENERGY_EXTERNAL,
     ENERGY_GRID_EXPORT,
     ENERGY_GRID_IMPORT,
@@ -43,7 +45,7 @@ from .const import (
     SOURCES,
 )
 from .coordinator import HyCubeConfigEntry, HyCubeCoordinator
-from .energy import to_float
+from .energy import powers_from_values, to_float
 from .entity import HyCubeEntity
 from .model import KINDS
 
@@ -162,6 +164,7 @@ ENERGY_SENSORS = (
     ENERGY_SOLAR,
     ENERGY_EXTERNAL,
     ENERGY_HOME,
+    *ENERGY_BATTERY_FLOWS,
 )
 
 
@@ -176,7 +179,9 @@ async def async_setup_entry(
         HyCubeValueSensor(coordinator, desc) for desc in VALUE_SENSORS
     ]
     entities += [HyCubeEnergySensor(coordinator, key) for key in ENERGY_SENSORS]
+    entities += [HyCubeFlowPowerSensor(coordinator, key) for key in ENERGY_BATTERY_FLOWS]
     entities += [
+        HyCubeUsableCapacitySensor(coordinator),
         HyCubeStoredEnergySensor(coordinator),
         HyCubeCapacityEstimateSensor(coordinator),
         HyCubeBatteryEmptySensor(coordinator),
@@ -247,6 +252,30 @@ class HyCubeEnergySensor(HyCubeEntity, SensorEntity):
         return round(self.coordinator.energy.totals[self._key] / 1000, 4)
 
 
+class HyCubeFlowPowerSensor(HyCubeEntity, SensorEntity):
+    """Battery power of one direction (from grid/solar, to home/grid).
+
+    Never negative, as the Energy dashboard expects of per-direction power
+    sensors; it builds the signed battery power for the live views from them.
+    """
+
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, coordinator: HyCubeCoordinator, key: str) -> None:
+        super().__init__(coordinator, f"{key}_power")
+        self._key = key
+
+    @property
+    def native_value(self) -> float | None:
+        data = self.coordinator.data
+        if data is None or to_float(data.values.get("Battery_P")) is None:
+            return None
+        return round(powers_from_values(data.values)[self._key], 1)
+
+
 def _capacity(coordinator: HyCubeCoordinator) -> float:
     return float(
         coordinator.config_entry.options.get(CONF_BATTERY_CAPACITY, DEFAULT_BATTERY_CAPACITY)
@@ -256,6 +285,34 @@ def _capacity(coordinator: HyCubeCoordinator) -> float:
 def _soc(coordinator: HyCubeCoordinator) -> float | None:
     data = coordinator.data
     return to_float(data.values.get("Battery_C")) if data else None
+
+
+class HyCubeUsableCapacitySensor(HyCubeEntity, SensorEntity):
+    """Usable battery capacity (capacity sensor of the Energy dashboard).
+
+    The measured capacity once it rests on enough samples, else the configured
+    one: the same value the schedule works with.
+    """
+
+    _attr_device_class = SensorDeviceClass.ENERGY_STORAGE
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator: HyCubeCoordinator) -> None:
+        super().__init__(coordinator, "battery_usable_capacity")
+
+    @property
+    def native_value(self) -> float:
+        return round(self.coordinator.usable_capacity(), 2)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        est = self.coordinator.capacity
+        measured = bool(est.kwh and est.samples >= EFFICIENCY_MIN_SAMPLES)
+        return {
+            "source": "measured" if measured else "configured",
+            "configured_kwh": self.coordinator.configured_capacity(),
+        }
 
 
 class HyCubeStoredEnergySensor(HyCubeEntity, SensorEntity):

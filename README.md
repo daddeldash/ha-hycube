@@ -15,7 +15,9 @@ direkt im lokalen Netz über die *CubeConnect*-API der HyWeb-Oberfläche aus, ga
   PV (gesamt und je String) und Wechselrichter, dazu Spannungen, Ströme und Netzfrequenz.
 - **Energiezähler für das Energie-Dashboard**: Die HyCube liefert nur Leistungswerte. Die Integration
   rechnet daraus kWh-Zähler (Trapezregel) für Netzbezug, Einspeisung, Batterie geladen/entladen, PV,
-  externe Erzeugung und Hausverbrauch. Die Zähler bleiben über Neustarts erhalten.
+  externe Erzeugung und Hausverbrauch. Für das Energie-Dashboard ab Home Assistant 2026.12 misst sie
+  die Batterie zusätzlich je Richtung (aus dem Netz, aus PV, ins Haus, ins Netz) und liefert die nutzbare
+  Kapazität als Sensor. Die Zähler bleiben über Neustarts erhalten.
 - **Lückenfüllung**: Fällt die Verbindung aus, holt die Integration die fehlende Energie aus den
   5-Minuten-Statistiken der HyCube nach (bis zu 7 Tage zurück), statt sie zu verlieren oder zu schätzen.
 - **Lernende Verbrauchsprognose**: Die Integration archiviert Verbrauch und PV-Erzeugung dauerhaft und
@@ -132,17 +134,43 @@ Auswahl den Zustand beim nächsten Statusabruf.
 
 ## Energie-Dashboard
 
-Unter **Einstellungen → Dashboards → Energie** zuordnen:
+Unter **Einstellungen → Dashboards → Energie** zuordnen. Zu jedem Energiezähler gibt es den passenden
+Leistungssensor (W) für die Live-Ansichten wie den Tab *Jetzt* und das *Leistungsprofil*.
 
-| Bereich | Entität |
-| --- | --- |
-| Netzbezug | *Netzbezug Energie* |
-| Einspeisung | *Netzeinspeisung Energie* |
-| Solarproduktion | *PV Energie* (plus ggf. *Externe Erzeugung Energie*, standardmäßig deaktiviert) |
-| Batterie geladen / entladen | *Batterie geladen Energie* / *Batterie entladen Energie* |
-| Einzelverbrauch (optional) | *Hausverbrauch Energie* |
+| Bereich | Energie (kWh) | Leistung (W) |
+| --- | --- | --- |
+| Netzbezug | *Netzbezug Energie* | *Netzbezug Leistung* |
+| Einspeisung | *Netzeinspeisung Energie* | *Netzeinspeisung Leistung* |
+| Solarproduktion | *PV Energie* (plus ggf. *Externe Erzeugung Energie*, standardmäßig deaktiviert) | *PV Leistung* |
+| Einzelverbrauch (optional) | *Hausverbrauch Energie* | *Hausverbrauch* |
 
-Die Zähler laufen ab der Einrichtung. Die Integration selbst hat keine Vergangenheitswerte.
+### Batterie (ab Home Assistant 2026.12)
+
+Bei **Batteriesystem hinzufügen** fragt Home Assistant, was die Batterie misst. Wähle
+**Getrennt für Netz, PV und Haus** und trage ein:
+
+| Richtung | Energie (kWh) | Leistung (W) |
+| --- | --- | --- |
+| Laden aus dem Netz | *Batterie aus dem Netz geladen Energie* | *Batterie Ladeleistung aus dem Netz* |
+| Laden aus PV | *Batterie aus PV geladen Energie* | *Batterie Ladeleistung aus PV* |
+| Entladen ins Haus | *Batterie ins Haus entladen Energie* | *Batterie Entladeleistung ins Haus* |
+| Entladen ins Netz | *Batterie ins Netz entladen Energie* | *Batterie Entladeleistung ins Netz* |
+
+Dazu als Ladezustand *Batterie Ladezustand* und als Kapazität **Sensor verwenden** →
+*Batterie nutzbare Kapazität*. Dieser Sensor zeigt die gemessene Kapazität, sobald die Integration sie
+sicher kennt (Attribut `source: measured`), vorher den Wert aus den Optionen.
+
+Ohne die Aufteilung schätzt Home Assistant aus Stundensummen, woher die Ladung kam, und hält
+Netzladung dabei leicht für PV. Die Integration teilt dagegen jede Messung (alle 10 s) auf: Laden
+deckt zuerst die PV (eigene Strings plus externe Erzeugung), den Rest das Netz; Entladen geht ins Netz,
+soweit gleichzeitig eingespeist wird, sonst ins Haus. Die vier Teile ergeben zusammen immer *Batterie
+geladen* bzw. *Batterie entladen*. Nachgetragene Lücken werden genauso aus den 5-Minuten-Werten aufgeteilt.
+
+**Ältere Home-Assistant-Versionen** oder die Einstellung **Nur gesamt rein und raus** nutzen wie bisher
+*Batterie geladen Energie* / *Batterie entladen Energie*.
+
+Die Zähler laufen ab der Einrichtung, die Richtungszähler ab dem Update auf Version 1.5. Die
+Integration selbst hat keine Vergangenheitswerte.
 
 ## Verbrauchsprognose
 
@@ -362,18 +390,108 @@ content: |-
 
 (Entitäts-IDs hängen von Sprache und Bereich bei der Einrichtung ab; passe sie an deine Installation an.)
 
+## Datenaktualisierung
+
+Die Integration fragt die HyCube im lokalen Netz ab (Polling), es gibt keine Push-Nachrichten.
+
+- **Echtzeitwerte** (`/get_values/`): alle 10 s, einstellbar ab 5 s. Daraus entstehen auch die
+  Energiezähler.
+- **Statusflags** (`/data_row/`): alle 60 s, einstellbar.
+- **Tagesstatistik** (`/db_today/`): nur zum Nachtragen von Lücken und einmal täglich für das Archiv.
+- **Verbrauchsprofil und Modelle**: täglich um 00:10 Uhr und kurz nach dem Start, auf Wunsch per Button.
+- **Fahrplan**: alle 15 Minuten neu berechnet.
+
+Ist die HyCube nicht erreichbar, verlängert die Integration das Intervall schrittweise bis auf wenige
+Minuten. Kurze Aussetzer überbrückt sie mit den letzten Werten; danach werden die Entitäten
+*nicht verfügbar*. Ausfall und Wiederkehr stehen je einmal im Log.
+
+## Unterstützte Geräte
+
+- HyCube-Speicher mit HyWeb-Oberfläche und *CubeConnect*-API, entwickelt und getestet mit HyWeb
+  **2.065**. Andere HyWeb-Versionen funktionieren wahrscheinlich, solange die Endpunkte unter
+  [Technischer Hintergrund](#technischer-hintergrund) vorhanden sind.
+- Je Config-Entry ein Speicher. Mehrere HyCubes richtest du einzeln ein.
+- **Nicht unterstützt**: HyCube-Geräte ohne HyWeb-Oberfläche im lokalen Netz sowie Zugriff über die
+  Cloud.
+
+## Anwendungsfälle
+
+- **Energie-Dashboard** mit gemessenen Batterieflüssen statt geschätzten (siehe oben).
+- **Günstig laden**: Der Fahrplan lädt aus dem Netz, wenn Tibber-Preise das lohnen, und spart den
+  Akku für teure Stunden auf.
+- **Verbraucher steuern**: Waschmaschine oder Wallbox starten, wenn der Akku voll ist und PV übrig bleibt.
+- **Warnen**: Nachricht, wenn der Akku voraussichtlich vor Sonnenaufgang leer ist.
+
+### Beispiel-Automationen
+
+Benachrichtigung, wenn der Akku ohne PV vor 6 Uhr morgens leer wäre:
+
+```yaml
+alias: HyCube – Akku reicht nicht durch die Nacht
+triggers:
+  - trigger: time
+    at: "22:00:00"
+conditions:
+  - condition: template
+    value_template: >
+      {% set empty = states('sensor.hycube_battery_empty_forecast_without_pv') | as_datetime %}
+      {{ empty is not none and empty < today_at('06:00') + timedelta(days=1) }}
+actions:
+  - action: notify.notify
+    data:
+      message: >
+        Der Akku ist voraussichtlich um
+        {{ states('sensor.hycube_battery_empty_forecast_without_pv') | as_timestamp | timestamp_custom('%H:%M') }}
+        leer.
+```
+
+Akku aus dem Netz auf 60 % laden (z. B. vor einem angekündigten Stromausfall):
+
+```yaml
+actions:
+  - action: number.set_value
+    target:
+      entity_id: number.hycube_grid_charge_target
+    data:
+      value: 60
+  - action: select.select_option
+    target:
+      entity_id: select.hycube_battery_mode
+    data:
+      option: grid_charge
+```
+
+Die Entity-IDs hängen von der Sprache bei der Einrichtung ab; prüfe sie unter
+**Einstellungen → Geräte & Dienste → Entitäten**.
+
+## Bekannte Einschränkungen
+
+- Die HyCube liefert **keine Energiezähler**, nur Leistungen. Die kWh-Werte sind aus Messungen alle
+  10 s integriert und können leicht von den Zählern des Netzbetreibers abweichen.
+- Die Richtungsaufteilung der Batterie folgt der Messung zum selben Zeitpunkt. Wechseln Laden und
+  Einspeisen innerhalb weniger Sekunden, ordnet sie kleine Mengen ungenau zu.
+- Die **Steuerung** nutzt undokumentierte Endpunkte. Ein Firmware-Update kann sie ändern.
+- **„Energielevel halten“** ist experimentell (siehe [Batteriemodi](#batteriemodi)).
+- Lücken über **7 Tage** lassen sich nicht nachtragen.
+- Keine automatische Erkennung im Netz: Die HyCube meldet sich weder per mDNS noch per SSDP, die IP
+  gibst du von Hand ein.
+- Die HyCube verträgt nur **wenige gleichzeitige Verbindungen**. Apps, Skripte oder offene HyWeb-Tabs
+  können Abfragen blockieren.
+
 ## Entitäten
 
 <details>
 <summary>Vollständige Liste</summary>
 
-**Sensoren (Echtzeit)**: Batterie Ladezustand, Leistung, Lade-/Entladeleistung, Spannung, Strom ·
+**Sensoren (Echtzeit)**: Batterie Ladezustand, Leistung, Lade-/Entladeleistung, Ladeleistung aus dem
+Netz / aus PV, Entladeleistung ins Haus / ins Netz, Spannung, Strom ·
 Netz Leistung, Bezug/Einspeisung, Leistung L1–L3*, Spannung (gesamt, L1–L3*), Strom L1–L3*, Frequenz* ·
 Hausverbrauch · PV Leistung, String 1/2 Leistung, Spannung*, Strom* · Wechselrichter Leistung*,
 Spannung*, Strom* · Externe Erzeugung Leistung*
 
-**Sensoren (Energie, kWh)**: Netzbezug, Netzeinspeisung, Batterie geladen, Batterie entladen, PV,
-Externe Erzeugung*, Hausverbrauch · Batterie gespeicherte Energie
+**Sensoren (Energie, kWh)**: Netzbezug, Netzeinspeisung, Batterie geladen, Batterie entladen,
+Batterie aus dem Netz / aus PV geladen, Batterie ins Haus / ins Netz entladen, PV, Externe Erzeugung*,
+Hausverbrauch · Batterie gespeicherte Energie · Batterie nutzbare Kapazität
 
 **Sensoren (Prognose)**: Batterie leer (ohne PV), Verbrauchsprognose nächste Stunde / Rest des Tages /
 24 h / morgen
@@ -401,7 +519,7 @@ automatisch ausführen*, Button *Verbrauchsprofil neu berechnen*
 - **Ändere das Standardpasswort** `hycube` in der HyWeb-Oberfläche, wenn dein Gerät das erlaubt.
   Ideal ist ein eigenes VLAN oder ein IoT-Netz für den Speicher.
 - Zugangsdaten liegen wie bei jeder Integration im Config-Entry von Home Assistant. Der Diagnose-Download
-  schwärzt Benutzername, Passwort und Seriennummer.
+  schwärzt IP-Adresse, Benutzername, Passwort, Seriennummer und das Tibber-Zuhause.
 - Wer Home-Assistant-Admin ist, kann über die Options-Requests beliebige GET-Requests an die HyCube
   senden. Brauchst du die Steuerung nicht, schalte **Batteriesteuerung aktivieren** aus.
 
@@ -413,6 +531,24 @@ automatisch ausführen*, Button *Verbrauchsprofil neu berechnen*
 - **Debug-Log**: Auf der Integrationsseite **⋮ → Debug-Protokollierung aktivieren**, Fehler
   reproduzieren, dann wieder deaktivieren. Das Log wird heruntergeladen.
 - **Diagnosedaten**: Geräteseite → **⋮ → Diagnosedaten herunterladen**. Bitte bei Issues anhängen.
+- **Reparaturhinweise** unter **Einstellungen → System → Reparaturen**:
+  - *Batteriekapazität weicht von der Messung ab*: den gemessenen Wert aus dem Hinweis als „Nutzbare
+    Batteriekapazität“ in den Optionen eintragen. Der Hinweis verschwindet von selbst.
+  - *Tibber-Zuhause nicht gewählt*: in den Fahrplan-Optionen das richtige Zuhause wählen.
+  - *HyCube lädt beim Halten aus dem Netz*: „Halten einplanen“ ausschalten oder den Request für
+    *Halten* anpassen.
+- **Batterie-Richtungen im Energie-Dashboard fangen bei 0 an**: Die Zähler gibt es erst ab Version 1.5.
+  Werte vor dem Update stehen nur in *Batterie geladen/entladen Energie*.
+
+## Entfernen
+
+1. Den Batteriemodus auf *Standard* stellen, falls er auf *Halten* oder *Aus dem Netz laden* steht.
+   Die HyCube behält sonst die zuletzt gesendete Einstellung.
+2. **Einstellungen → Geräte & Dienste → HyCube → ⋮ → Löschen**. Home Assistant löscht dabei auch die
+   gespeicherten Energiezähler und das Verbrauchsarchiv der Integration. Die Langzeitstatistik im
+   Recorder bleibt erhalten.
+3. Bei Installation über HACS: HACS → HyCube → **Entfernen**, sonst den Ordner
+   `config/custom_components/hycube/` löschen. Danach Home Assistant neu starten.
 
 ## Technischer Hintergrund
 
@@ -439,11 +575,16 @@ python3 -P -m unittest discover -s tests
 ```
 
 Die Tests in `tests/ha` fahren die Integration in einem echten Home Assistant mit simuliertem Gerät
-hoch. Sie brauchen `pytest-homeassistant-custom-component`:
+hoch. Sie brauchen das offizielle Test-Paket `pytest-homeassistant` in derselben Version wie Home
+Assistant (nicht zusammen mit `pytest-homeassistant-custom-component` installieren):
 
 ```bash
+pip install "homeassistant==2026.12.0" "pytest-homeassistant==2026.12.0"
 cd tests/ha && pytest
 ```
+
+`test_energy_dashboard.py` legt die Batterie mit allen vier Richtungen im Energie-Dashboard an und
+prüft sie mit der Validierung von Home Assistant; mit Versionen vor 2026.12 wird der Test übersprungen.
 
 ## Mitwirken
 

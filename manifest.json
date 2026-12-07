@@ -9,6 +9,7 @@
   "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/daddeldash/ha-hycube/issues",
+  "quality_scale": "gold",
   "requirements": [],
-  "version": "1.4.0"
+  "version": "1.5.0"
 }
