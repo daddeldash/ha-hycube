@@ -27,3 +27,4 @@ secrets.yaml
 .gitconfig
 .gitmodules
 .ripgreprc
+.coverage

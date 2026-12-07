@@ -22,7 +22,11 @@ from .const import (
     CAPACITY_MIN_RISE,
     CAPACITY_WEIGHT,
     ENERGY_BATTERY_CHARGE,
+    ENERGY_BATTERY_CHARGE_GRID,
+    ENERGY_BATTERY_CHARGE_SOLAR,
     ENERGY_BATTERY_DISCHARGE,
+    ENERGY_BATTERY_DISCHARGE_GRID,
+    ENERGY_BATTERY_DISCHARGE_HOME,
     ENERGY_EXTERNAL,
     ENERGY_GRID_EXPORT,
     ENERGY_GRID_IMPORT,
@@ -56,16 +60,48 @@ def _pos(value: float) -> float:
     return value if value > 0 else 0.0
 
 
-def _split(grid: float, battery: float, solar: float, external: float, home: float):
+def battery_flows(flows: Mapping[str, float]) -> dict[str, float]:
+    """Split battery charge and discharge by origin and destination.
+
+    The HyCube measures the battery, the grid and the PV at the same instant,
+    so the direction can be told per sample instead of being guessed from
+    hourly totals: charging is served by PV (own strings plus an external
+    producer) first and by the grid for the rest; discharging covers the
+    export first only as far as the grid takes power, the rest goes to the
+    home. The parts always add up to the charge and discharge totals.
+    """
+    charge = flows.get(ENERGY_BATTERY_CHARGE, 0.0)
+    discharge = flows.get(ENERGY_BATTERY_DISCHARGE, 0.0)
+    solar = flows.get(ENERGY_SOLAR, 0.0) + flows.get(ENERGY_EXTERNAL, 0.0)
+    from_solar = min(charge, solar)
+    to_grid = min(discharge, flows.get(ENERGY_GRID_EXPORT, 0.0))
     return {
-        ENERGY_GRID_IMPORT: _pos(grid),
-        ENERGY_GRID_EXPORT: _pos(-grid),
-        ENERGY_BATTERY_CHARGE: _pos(battery),
-        ENERGY_BATTERY_DISCHARGE: _pos(-battery),
-        ENERGY_SOLAR: max(solar, 0.0),
-        ENERGY_EXTERNAL: max(external, 0.0),
-        ENERGY_HOME: max(home, 0.0),
+        ENERGY_BATTERY_CHARGE_SOLAR: from_solar,
+        ENERGY_BATTERY_CHARGE_GRID: charge - from_solar,
+        ENERGY_BATTERY_DISCHARGE_HOME: discharge - to_grid,
+        ENERGY_BATTERY_DISCHARGE_GRID: to_grid,
     }
+
+
+def _with_battery_flows(flows: dict[str, float]) -> dict[str, float]:
+    flows.update(battery_flows(flows))
+    return flows
+
+
+def _split(
+    grid: float, battery: float, solar: float, external: float, home: float
+) -> dict[str, float]:
+    return _with_battery_flows(
+        {
+            ENERGY_GRID_IMPORT: _pos(grid),
+            ENERGY_GRID_EXPORT: _pos(-grid),
+            ENERGY_BATTERY_CHARGE: _pos(battery),
+            ENERGY_BATTERY_DISCHARGE: _pos(-battery),
+            ENERGY_SOLAR: max(solar, 0.0),
+            ENERGY_EXTERNAL: max(external, 0.0),
+            ENERGY_HOME: max(home, 0.0),
+        }
+    )
 
 
 def powers_from_values(values: Mapping[str, Any]) -> dict[str, float]:
@@ -122,7 +158,7 @@ def buckets_from_day_stats(
             (
                 start.timestamp(),
                 end.timestamp(),
-                {
+                _with_battery_flows({
                     ENERGY_GRID_IMPORT: col("Netzbezug", i),
                     ENERGY_GRID_EXPORT: col("Einspeisung", i),
                     ENERGY_BATTERY_CHARGE: col("Batterieaufladung", i),
@@ -130,7 +166,7 @@ def buckets_from_day_stats(
                     ENERGY_SOLAR: solar,
                     ENERGY_EXTERNAL: col("mtr2", i),
                     ENERGY_HOME: col("hausverbrauch", i),
-                },
+                }),
             )
         )
     return buckets

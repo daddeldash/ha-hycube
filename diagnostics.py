@@ -6,7 +6,7 @@ from dataclasses import asdict
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_TIBBER_HOME
@@ -16,6 +16,7 @@ from .planner import HyCubePlanner
 
 # The Tibber home is named after its address.
 TO_REDACT = {
+    CONF_HOST,
     CONF_PASSWORD,
     CONF_USERNAME,
     CONF_TIBBER_HOME,

@@ -1,0 +1,143 @@
+{
+  "entity": {
+    "sensor": {
+      "battery_charge_grid_power": {
+        "default": "mdi:transmission-tower-export"
+      },
+      "battery_charge_solar_power": {
+        "default": "mdi:solar-power"
+      },
+      "battery_discharge_home_power": {
+        "default": "mdi:home-battery"
+      },
+      "battery_discharge_grid_power": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "energy_battery_charge_grid": {
+        "default": "mdi:transmission-tower-export"
+      },
+      "energy_battery_charge_solar": {
+        "default": "mdi:solar-power"
+      },
+      "energy_battery_discharge_home": {
+        "default": "mdi:home-battery"
+      },
+      "energy_battery_discharge_grid": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "energy_solar": {
+        "default": "mdi:solar-power"
+      },
+      "energy_home": {
+        "default": "mdi:home-lightning-bolt"
+      },
+      "home_power": {
+        "default": "mdi:home-lightning-bolt"
+      },
+      "solar_power": {
+        "default": "mdi:solar-power"
+      },
+      "solar1_power": {
+        "default": "mdi:solar-panel"
+      },
+      "solar2_power": {
+        "default": "mdi:solar-panel"
+      },
+      "battery_usable_capacity": {
+        "default": "mdi:battery-high"
+      },
+      "battery_capacity_estimate": {
+        "default": "mdi:battery-heart-variant"
+      },
+      "battery_empty_estimate": {
+        "default": "mdi:battery-clock"
+      },
+      "forecast_next_hour": {
+        "default": "mdi:chart-timeline-variant"
+      },
+      "forecast_rest_of_today": {
+        "default": "mdi:chart-timeline-variant"
+      },
+      "forecast_next_24h": {
+        "default": "mdi:chart-timeline-variant"
+      },
+      "forecast_tomorrow": {
+        "default": "mdi:chart-timeline-variant"
+      },
+      "last_backfill": {
+        "default": "mdi:database-sync"
+      },
+      "plan_source": {
+        "default": "mdi:calendar-clock",
+        "state": {
+          "solar": "mdi:solar-power",
+          "battery": "mdi:home-battery",
+          "grid": "mdi:transmission-tower",
+          "grid_charge": "mdi:battery-charging"
+        }
+      },
+      "plan_mode": {
+        "default": "mdi:calendar-clock",
+        "state": {
+          "standard": "mdi:battery-sync",
+          "hold": "mdi:battery-lock",
+          "grid_charge": "mdi:battery-charging"
+        }
+      },
+      "plan_next_grid_charge": {
+        "default": "mdi:battery-clock"
+      },
+      "efficiency_estimate": {
+        "default": "mdi:percent-circle"
+      },
+      "consumption_model": {
+        "default": "mdi:brain"
+      },
+      "consumption_forecast_error": {
+        "default": "mdi:chart-bell-curve"
+      },
+      "consumption_model_accuracy": {
+        "default": "mdi:target"
+      },
+      "pv_forecast_correction": {
+        "default": "mdi:tune-variant"
+      }
+    },
+    "binary_sensor": {
+      "battery_schedule_active": {
+        "default": "mdi:calendar-check"
+      },
+      "eps_enabled": {
+        "default": "mdi:power-plug-battery"
+      }
+    },
+    "select": {
+      "battery_mode": {
+        "default": "mdi:battery-sync",
+        "state": {
+          "standard": "mdi:battery-sync",
+          "hold": "mdi:battery-lock",
+          "grid_charge": "mdi:battery-charging"
+        }
+      }
+    },
+    "number": {
+      "grid_charge_target_soc": {
+        "default": "mdi:battery-arrow-up"
+      }
+    },
+    "button": {
+      "rebuild_profile": {
+        "default": "mdi:chart-box-plus-outline"
+      }
+    },
+    "switch": {
+      "plan_auto": {
+        "default": "mdi:robot",
+        "state": {
+          "off": "mdi:robot-off"
+        }
+      }
+    }
+  }
+}

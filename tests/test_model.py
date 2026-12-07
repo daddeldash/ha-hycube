@@ -166,3 +166,52 @@ class MeasuredErrorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EdgeCaseTest(unittest.TestCase):
+    """Gaps and odd data the models must survive."""
+
+    def test_future_days_and_gaps_are_ignored(self):
+        days = series(14, lambda d, t: 24.0)
+        broken = list(days[-1].hours)
+        broken[3] = None
+        broken[4] = -1.0  # counter reset
+        days[-1] = Day(days[-1].date, broken)
+        days.append(Day(END + timedelta(days=1), [99.0] * 24))  # after the target
+        forecast = model.predict_similar(days, END, model.RECENT_HALF_LIFE, None)
+        self.assertAlmostEqual(sum(forecast), 24.0, places=1)
+
+    def test_line_without_points_or_with_falling_slope(self):
+        self.assertEqual(model._line([]), (0.0, 0.0, 0.0))
+        intercept, slope, _ = model._line([(1.0, 0.0, 5.0), (1.0, 10.0, 1.0)])
+        self.assertEqual(slope, 0.0)
+        self.assertAlmostEqual(intercept, 3.0)
+
+    def test_temperature_fit_needs_complete_days(self):
+        days = series(30, heat_pump, temp=autumn)
+        # Most days have a gap: too few complete days for the base temperature.
+        days = [
+            Day(d.date, [None, *d.hours[1:]], d.temp) if i % 2 else d
+            for i, d in enumerate(days)
+        ]
+        self.assertIsNone(model.fit_temperature(days, END))
+
+    def test_hours_with_gaps_do_not_bias_the_habit(self):
+        days = series(40, heat_pump, temp=autumn)
+        gap = days[-1]
+        days[-1] = Day(gap.date, [None, *gap.hours[1:]], gap.temp)
+        fit = model.fit_temperature(days, END)
+        self.assertIsNotNone(fit)
+        self.assertEqual(len(fit.predict(END, 5.0)), 24)
+
+    def test_backtest_compares_the_days_all_models_cover(self):
+        days = series(40, heat_pump, temp=autumn)
+        # Temperatures only for the last days: the temperature model covers fewer.
+        days = [d if i > 25 else Day(d.date, d.hours) for i, d in enumerate(days)]
+        result = model.backtest(days, [model.RECENT, model.TEMPERATURE])
+        self.assertIn(model.RECENT, result.hourly)
+        self.assertGreaterEqual(result.days, model.MIN_TEST_DAYS)
+
+    def test_backtest_skips_days_without_consumption(self):
+        days = series(40, lambda d, t: 0.0)
+        self.assertEqual(model.backtest(days).hourly, {})
